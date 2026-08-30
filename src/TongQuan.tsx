@@ -26,6 +26,7 @@ const MAU_NGANH = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5
 const tr = (v: number) => (v / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
 const pc = (v: number) => (v * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'
 const nguyen = (v: number) => Math.round(v).toLocaleString('vi-VN')
+const soLe2 = (v: number) => v.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 type Tong = { gmv: number; huy: number; giam: number; hoan: number; dt: number; cogs: number; sl: number; don: number; ma: number }
 const rong = (): Tong => ({ gmv: 0, huy: 0, giam: 0, hoan: 0, dt: 0, cogs: 0, sl: 0, don: 0, ma: 0 })
@@ -46,21 +47,34 @@ function gop(rows: BanHang[]): Tong {
   return t
 }
 
-export type Diem = { k: string; dt: number; gmv: number; huy: number; sl: number; cogs: number }
+export type Diem = { k: string; dt: number; gmv: number; huy: number; sl: number; cogs: number; don: number }
 
 function theoThang(rows: BanHang[]): Diem[] {
   const m = new Map<string, Diem>()
+  // Một đơn có nhiều dòng hàng nên phải đếm mã đơn riêng biệt, không đếm dòng —
+  // đếm dòng thì AOV bị chia nhỏ đi và tháng nào bán combo sẽ tụt oan.
+  const don = new Map<string, Set<string>>()
   for (const r of rows) {
     const k = (r.order_date ?? '').slice(0, 7)
     if (!k) continue
-    const o = m.get(k) ?? { k, dt: 0, gmv: 0, huy: 0, sl: 0, cogs: 0 }
+    const o = m.get(k) ?? { k, dt: 0, gmv: 0, huy: 0, sl: 0, cogs: 0, don: 0 }
     o.gmv += r.gmv
     if (r.da_huy) o.huy += r.gmv
-    else { o.dt += r.doanh_thu; o.sl += r.qty_thuan; o.cogs += r.cogs }
+    else {
+      o.dt += r.doanh_thu; o.sl += r.qty_thuan; o.cogs += r.cogs
+      if (r.doanh_thu > 0) {
+        const t = don.get(k) ?? new Set<string>()
+        t.add(r.order_id); don.set(k, t)
+      }
+    }
     m.set(k, o)
   }
+  for (const [k, o] of m) o.don = don.get(k)?.size ?? 0
   return [...m.values()].sort((a, b) => a.k.localeCompare(b.k))
 }
+
+/** Giá trị trung bình một đơn. Trả 0 khi chưa có đơn nào để khỏi chia cho 0. */
+const aov = (dt: number, don: number) => (don > 0 ? dt / don : 0)
 
 /** Một điểm dữ liệu tháng quy về con số của chỉ số đang chọn. */
 export function giaTri(d: Diem, c: ChiSo): number {
@@ -177,22 +191,21 @@ export default function TongQuan() {
     d: delta(A.dt, B.dt), tot: 1 as const,
     phu: B.dt ? `kỳ so sánh ${tr(B.dt)} tr` : 'chưa có kỳ so sánh',
   }
+  const aovA = aov(A.dt, A.don), aovB = aov(B.dt, B.don)
   const KPI = [
+    { k: 'GMV', v: tr(A.gmv), u: 'triệu đồng · giá trị đơn đặt', d: delta(A.gmv, B.gmv), tot: 1 as const },
+    { k: 'AOV', v: A.don ? soLe2(aovA / 1e6) : '—', u: A.don ? `triệu đồng/đơn · ${nguyen(A.don)} đơn` : 'chưa có đơn nào', d: delta(aovA, aovB), tot: 1 as const },
     { k: 'Lãi gộp', v: tr(A.dt - A.cogs), u: 'triệu đồng', d: delta(A.dt - A.cogs, B.dt - B.cogs), tot: 1 as const },
     { k: 'Biên lợi nhuận', v: pc(gmDem), u: B.dt ? `kỳ SS ${pc((B.dt - B.cogs) / B.dt)}` : 'chưa có kỳ SS', d: null, tot: 1 as const },
     { k: 'Sản lượng', v: nguyen(A.sl), u: 'sản phẩm', d: delta(A.sl, B.sl), tot: 1 as const },
+    // Giảm giá và Tỷ lệ huỷ: tăng là XẤU, nên tot = 0 để viên đổi màu cho đúng chiều.
+    { k: 'Giảm giá', v: tr(A.giam), u: A.gmv ? `triệu đồng · ${pc(A.giam / A.gmv)} GMV` : 'triệu đồng', d: delta(A.giam, B.giam), tot: 0 as const },
     { k: 'Tỷ lệ huỷ', v: pc(A.gmv ? A.huy / A.gmv : 0), u: B.gmv ? `kỳ SS ${pc(B.huy / B.gmv)}` : 'chưa có kỳ SS', d: null, tot: 0 as const },
+    // Shopee chưa trả số lượng hoàn nên ô này rỗng thật, không phải bằng không.
+    { k: 'Hoàn trả', v: A.hoan ? tr(A.hoan) : '—', u: A.hoan ? 'triệu đồng' : 'Shopee chưa trả dữ liệu hoàn', d: A.hoan ? delta(A.hoan, B.hoan) : null, tot: 0 as const },
     { k: 'Mã có bán', v: nguyen(A.ma), u: `trên ${sku.length} mã danh mục`, d: null, tot: 1 as const },
   ]
 
-  const cau = [
-    { ten: 'GMV', v: A.gmv, mau: 'var(--accent)', ghi: 'tổng giá trị đơn đặt' },
-    { ten: 'Đơn huỷ', v: -A.huy, mau: 'var(--crit)', ghi: A.gmv ? pc(A.huy / A.gmv) + ' GMV' : '' },
-    { ten: 'Giảm giá', v: -A.giam, mau: 'var(--warn)', ghi: A.gmv ? pc(A.giam / A.gmv) + ' GMV' : '' },
-    { ten: 'Hoàn trả', v: -A.hoan, mau: 'var(--muted)', ghi: A.hoan ? '' : 'Shopee chưa trả số lượng hoàn' },
-    { ten: 'Doanh thu', v: A.dt, mau: 'var(--good)', ghi: A.gmv ? pc(A.dt / A.gmv) + ' GMV' : '' },
-  ]
-  const maxCau = Math.max(...cau.map((c) => Math.abs(c.v)), 1)
 
   return (
     <>
@@ -239,30 +252,6 @@ export default function TongQuan() {
             ))}
           </div>
 
-          {/* ── phần tử chính của màn ── */}
-          <div className="tablecard hero" style={{ marginBottom: 'var(--sp-4)' }}>
-            <div className="card-hd">
-              <h2>Tiền chảy đi đâu</h2>
-              <p className="card-sub">Từ tổng giá trị đơn đặt xuống doanh thu thật · triệu đồng, chưa VAT</p>
-            </div>
-            <div className="cau">
-              {cau.map((c, i) => (
-                <div className="cau-dong" key={c.ten} style={{ ['--i' as string]: i }}>
-                  <span className="cau-ten">{c.ten}</span>
-                  <span className="cau-thanh">
-                    <i style={{ width: `${(Math.abs(c.v) / maxCau) * 100}%`, background: c.mau }} />
-                  </span>
-                  <span className="cau-so mono" style={{ color: c.v < 0 ? 'var(--crit)' : 'var(--ink)' }}>
-                    {c.ten === 'Hoàn trả' && !A.hoan
-                      ? <span className="empty-val">—</span>
-                      : <>{c.v < 0 ? '−' : ''}{tr(Math.abs(c.v))}</>}
-                  </span>
-                  <span className="cau-ghi">{c.ghi}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
           <div className="hai-cot" style={{ marginBottom: 'var(--sp-4)' }}>
             <div className="tablecard">
               <div className="card-hd"><h2>Kênh bán</h2><p className="card-sub">Doanh thu theo kênh</p></div>
@@ -304,9 +293,13 @@ export default function TongQuan() {
 
           <ThangChart data={mNay} chiSo={k.chiSo} />
 
+          <AovChart data={mNay} />
+
+          <HuyChart data={mNay} />
+
           <div className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
             <div className="card-hd">
-              <h2>Mười mã bán chạy nhất</h2>
+              <h2>Top 10 SKU bán chạy nhất</h2>
               <p className="card-sub">
                 Doanh thu · sản lượng · biên lợi nhuận từng mã — chiếm{' '}
                 <b>{pc(top10.ds.reduce((s, x) => s + x.dt, 0) / (top10.tong || 1))}</b> doanh thu
@@ -343,7 +336,6 @@ export default function TongQuan() {
             </div>
           </div>
 
-          <HuyChart data={mNay} />
 
           <div className="tablecard">
             <div className="card-hd">
@@ -431,6 +423,31 @@ function ThangChart({ data, chiSo }: { data: Diem[]; chiSo: ChiSo }) {
       <DuongChart ds={ds} donVi={cs.donVi}
                   tran={chiSo === 'gm' ? 100 : undefined}
                   dinhDang={(v) => soVN(v, chiSo === 'sl' ? 0 : 1)} />
+    </section>
+  )
+}
+
+/**
+ * Giá trị trung bình một đơn.
+ *
+ * Đọc kèm biểu đồ doanh thu ở trên thì mới biết doanh thu đổi là do BÁN ĐƯỢC
+ * NHIỀU ĐƠN HƠN hay do MỖI ĐƠN TO HƠN — hai chuyện phải xử lý khác nhau.
+ */
+function AovChart({ data }: { data: Diem[] }) {
+  const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: aov(d.dt, d.don) / 1e6 }))
+  const co = data.some((d) => d.don > 0)
+  return (
+    <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
+      <div className="card-hd">
+        <h2>AOV — giá trị trung bình một đơn</h2>
+        <p className="card-sub">
+          Doanh thu chia cho số đơn riêng biệt trong tháng · triệu đồng
+        </p>
+      </div>
+      {co
+        ? <DuongChart ds={ds} donVi="triệu đồng/đơn" mau="var(--c2)" cao={220}
+                      dinhDang={(v) => soVN(v, 2)} />
+        : <div className="state">Kỳ này chưa có đơn nào có doanh thu</div>}
     </section>
   )
 }
