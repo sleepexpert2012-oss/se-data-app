@@ -1,5 +1,5 @@
 {
-  "name": "app",
+  "name": "se-data-app",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build && git add docs && git commit -m \"build: cap nhat ban dung\" && git push"
   },
   "dependencies": {
     "@tanstack/react-table": "^9.2.4",
