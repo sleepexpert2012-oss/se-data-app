@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { docNcc, docPo, type DongPo, type Ncc } from './kho'
-import { tien } from './format'
+import { tien, tienGon } from './format'
 
 /**
  * Màn Nhà cung cấp.
@@ -66,7 +66,10 @@ export default function NhaCungCap() {
         <>
           <div className="stats">
             <div className="stat"><span className="v">{gop.length}</span><span className="k">Nhà cung cấp</span></div>
-            <div className="stat"><span className="v">{tien(tong)}</span><span className="k">Tổng mua có VAT (đ)</span></div>
+            <div className="stat">
+              <span className="v">{tienGon(tong)?.so ?? '0'}</span>
+              <span className="k">Tổng mua có VAT · {tienGon(tong)?.donVi ?? 'đồng'}</span>
+            </div>
             <div className="stat"><span className="v">{new Set(po.map((x) => x.po)).size}</span><span className="k">Đơn đặt hàng</span></div>
             <div className="stat flag"><span className="v">{thieuLead}</span><span className="k">Chưa khai lead time</span></div>
             {khongPo > 0 && <div className="stat flag"><span className="v">{khongPo}</span><span className="k">Chưa có đơn nào</span></div>}

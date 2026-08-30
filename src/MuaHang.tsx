@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { docPo, type DongPo } from './kho'
-import { tien } from './format'
+import { tien, tienGon } from './format'
 
 /**
  * Màn Mua hàng — 21 đơn đặt hàng, 182 dòng, năm 2025.
@@ -85,8 +85,14 @@ export default function MuaHang() {
           <div className="stats">
             <div className="stat"><span className="v">{dsPo.length}</span><span className="k">Đơn đặt hàng</span></div>
             <div className="stat"><span className="v">{rows.length}</span><span className="k">Dòng hàng</span></div>
-            <div className="stat"><span className="v">{tien(tongTien)}</span><span className="k">Tổng mua có VAT (đ)</span></div>
-            <div className="stat"><span className="v">{tien(tongNo) ?? '0'}</span><span className="k">Còn nợ theo file (đ)</span></div>
+            <div className="stat">
+              <span className="v">{tienGon(tongTien)?.so ?? '0'}</span>
+              <span className="k">Tổng mua có VAT · {tienGon(tongTien)?.donVi ?? 'đồng'}</span>
+            </div>
+            <div className="stat">
+              <span className="v">{tienGon(tongNo)?.so ?? '0'}</span>
+              <span className="k">Còn nợ theo file · {tienGon(tongNo)?.donVi ?? 'đồng'}</span>
+            </div>
             <div className="stat flag"><span className="v">{thieuTrangThai}</span><span className="k">Dòng chưa rõ đã trả hay chưa</span></div>
           </div>
 

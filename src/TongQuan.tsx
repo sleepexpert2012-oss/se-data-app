@@ -4,6 +4,7 @@ import type { Sku } from './types'
 import { useDemLen } from './dem'
 import ThanhKy from './ThanhKy'
 import { CHI_SO, khoangSS, macDinh, nhanThang, type ChiSo, type TrangThaiKy } from './ky'
+import { Delta, Duong, DuongChart } from './bieudo'
 
 /**
  * Màn Tổng quan.
@@ -169,13 +170,19 @@ export default function TongQuan() {
   const gmDem = useDemLen(A.dt ? (A.dt - A.cogs) / A.dt : 0, sanSang)
 
   const delta = (a: number, b: number) => (soTruoc > 0 && b > 0 ? a / (b * heSo) - 1 : null)
+  // Doanh thu tách riêng làm ô dẫn đầu: sáu ô bằng nhau thì người đọc không
+  // biết nhìn con số nào trước.
+  const DAN = {
+    k: 'Doanh thu', v: tr(dtDem), u: 'triệu đồng, chưa VAT',
+    d: delta(A.dt, B.dt), tot: 1 as const,
+    phu: B.dt ? `kỳ so sánh ${tr(B.dt)} tr` : 'chưa có kỳ so sánh',
+  }
   const KPI = [
-    { k: 'Doanh thu', v: tr(dtDem), u: 'triệu đồng', d: delta(A.dt, B.dt), tot: 1 },
-    { k: 'Lãi gộp', v: tr(A.dt - A.cogs), u: 'triệu đồng', d: delta(A.dt - A.cogs, B.dt - B.cogs), tot: 1 },
-    { k: 'Biên lợi nhuận', v: pc(gmDem), u: B.dt ? `kỳ SS ${pc((B.dt - B.cogs) / B.dt)}` : '—', d: null, tot: 1 },
-    { k: 'Sản lượng', v: nguyen(A.sl), u: 'sản phẩm', d: delta(A.sl, B.sl), tot: 1 },
-    { k: 'Tỷ lệ huỷ', v: pc(A.gmv ? A.huy / A.gmv : 0), u: B.gmv ? `kỳ SS ${pc(B.huy / B.gmv)}` : '—', d: null, tot: 0 },
-    { k: 'Mã có bán', v: nguyen(A.ma), u: `trên ${sku.length} mã danh mục`, d: null, tot: 1 },
+    { k: 'Lãi gộp', v: tr(A.dt - A.cogs), u: 'triệu đồng', d: delta(A.dt - A.cogs, B.dt - B.cogs), tot: 1 as const },
+    { k: 'Biên lợi nhuận', v: pc(gmDem), u: B.dt ? `kỳ SS ${pc((B.dt - B.cogs) / B.dt)}` : 'chưa có kỳ SS', d: null, tot: 1 as const },
+    { k: 'Sản lượng', v: nguyen(A.sl), u: 'sản phẩm', d: delta(A.sl, B.sl), tot: 1 as const },
+    { k: 'Tỷ lệ huỷ', v: pc(A.gmv ? A.huy / A.gmv : 0), u: B.gmv ? `kỳ SS ${pc(B.huy / B.gmv)}` : 'chưa có kỳ SS', d: null, tot: 0 as const },
+    { k: 'Mã có bán', v: nguyen(A.ma), u: `trên ${sku.length} mã danh mục`, d: null, tot: 1 as const },
   ]
 
   const cau = [
@@ -203,18 +210,32 @@ export default function TongQuan() {
         <>
           <ThanhKy thang={thang} k={k} doi={setK} chuoi={chuoi} />
 
-          <div className="stats">
+          <article className="kpi kpi-dan">
+            <div className="kpi-dan-so">
+              <span className="kpi-nhan">{DAN.k}</span>
+              <span className="kpi-v">{DAN.v}</span>
+              <span className="kpi-u">{DAN.u}</span>
+              <span className="kpi-chan">
+                <Delta d={DAN.d} tot={DAN.tot} />
+                <span className="kpi-phu">{DAN.phu}</span>
+              </span>
+            </div>
+            <div className="kpi-dan-ve">
+              <Duong v={mNay.map((d) => d.dt)} cao={88} />
+              <span className="kpi-ve-nhan">
+                {mNay.length > 1 && `${nhanThang(mNay[0].k)} → ${nhanThang(mNay[mNay.length - 1].k)}`}
+              </span>
+            </div>
+          </article>
+
+          <div className="kpis">
             {KPI.map((x) => (
-              <div className="stat" key={x.k}>
-                <span className="v">{x.v}</span>
-                <span className="k">{x.k}</span>
-                <span className="k" style={{ marginTop: 2 }}>{x.u}</span>
-                {x.d !== null && (
-                  <span className="delta" style={{ color: (x.d >= 0) === !!x.tot ? 'var(--good)' : 'var(--crit)' }}>
-                    {x.d >= 0 ? '▲ +' : '▼ '}{pc(Math.abs(x.d))}
-                  </span>
-                )}
-              </div>
+              <article className="kpi" key={x.k}>
+                <span className="kpi-nhan">{x.k}</span>
+                <span className="kpi-v">{x.v}</span>
+                <span className="kpi-u">{x.u}</span>
+                <span className="kpi-chan"><Delta d={x.d} tot={x.tot} /></span>
+              </article>
             ))}
           </div>
 
@@ -395,116 +416,37 @@ export default function TongQuan() {
 
 /* ---------- biểu đồ ---------- */
 
-/**
- * Biểu đồ theo tháng của kỳ đang chọn, đổi theo công tắc chỉ số.
- *
- * Cố tình KHÔNG vẽ đè kỳ so sánh lên đây: hai kỳ khác độ dài mà dùng chung
- * một trục tháng thì đường thứ hai đọc ra sai. Việc "đang cắt ở đoạn nào của
- * lịch sử" đã do dải trong thanh kỳ lo.
- */
+const soVN = (v: number, le = 1) => v.toLocaleString('vi-VN', { maximumFractionDigits: le })
+
+/** Biểu đồ theo tháng của kỳ đang chọn, đổi theo công tắc chỉ số. */
 function ThangChart({ data, chiSo }: { data: Diem[]; chiSo: ChiSo }) {
   const cs = CHI_SO.find((c) => c.id === chiSo)!
-  const a = data.map((d) => giaTri(d, chiSo))
-
-  const W = 900, H = 240, pl = { l: 48, r: 16, t: 18, b: 30 }
-  const iw = W - pl.l - pl.r, ih = H - pl.t - pl.b
-  const max = Math.max(...a, 1)
-  const bac = Math.pow(10, Math.floor(Math.log10(max)))
-  const tran = chiSo === 'gm' ? 100 : Math.ceil(max / (bac * (max / bac > 5 ? 2 : 1))) * bac * (max / bac > 5 ? 2 : 1)
-  const x = (i: number) => pl.l + (a.length < 2 ? iw / 2 : (i / (a.length - 1)) * iw)
-  const y = (v: number) => pl.t + ih - (Math.max(0, v) / tran) * ih
-  const line = a.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
-  const so = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: chiSo === 'sl' ? 0 : 1 })
-  const dinh = a.length ? a.reduce((m, v, i) => (v > a[m] ? i : m), 0) : 0
-
+  const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: giaTri(d, chiSo) }))
   return (
-    <div className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
+    <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
       <div className="card-hd">
         <h2>{cs.nhan} theo tháng</h2>
-        <p className="card-sub">{cs.donVi} · ghi số ở tháng cao nhất và tháng cuối</p>
+        <p className="card-sub">Rê chuột ngang biểu đồ để xem từng tháng · {cs.donVi}</p>
       </div>
-      <div style={{ padding: 'var(--sp-4)' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`${cs.nhan} theo tháng`}>
-          {[0, tran / 2, tran].map((v) => (
-            <g key={v}>
-              <line x1={pl.l} y1={y(v)} x2={W - pl.r} y2={y(v)} stroke="var(--line)" />
-              <text x={pl.l - 8} y={y(v) + 3.5} textAnchor="end" fontSize="9.5" fill="var(--muted)" className="mono">
-                {so(v)}
-              </text>
-            </g>
-          ))}
-          <path className="ve-vung" d={`${line} L${x(a.length - 1)},${y(0)} L${x(0)},${y(0)} Z`}
-                fill="var(--accent)" opacity=".10" />
-          <path className="ve-duong" d={line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" />
-          {data.map((d, i) => {
-            const noi = i === dinh || i === data.length - 1
-            return (
-              <g key={d.k}>
-                <circle cx={x(i)} cy={y(a[i])} r={noi ? 4.5 : 3}
-                        fill={noi ? 'var(--accent)' : 'var(--surface)'} stroke="var(--accent)" strokeWidth="2">
-                  <title>{nhanThang(d.k)} · {so(a[i])} {cs.donVi}</title>
-                </circle>
-                {(i % 3 === 0 || i === data.length - 1) && (
-                  <text x={x(i)} y={H - 10} textAnchor="middle" fontSize="9" fill="var(--muted)" className="mono">
-                    {nhanThang(d.k)}
-                  </text>
-                )}
-                {noi && (
-                  <text x={x(i)} y={y(a[i]) - 11} textAnchor={i === data.length - 1 ? 'end' : 'middle'}
-                        fontSize="10.5" fontWeight="600" fill="var(--ink)" className="mono">{so(a[i])}</text>
-                )}
-              </g>
-            )
-          })}
-        </svg>
-      </div>
-    </div>
+      <DuongChart ds={ds} donVi={cs.donVi}
+                  tran={chiSo === 'gm' ? 100 : undefined}
+                  dinhDang={(v) => soVN(v, chiSo === 'sl' ? 0 : 1)} />
+    </section>
   )
 }
 
+/** Tỷ lệ huỷ đơn — thang cố định 0–100% và có mốc 50% để mắt bám vào. */
 function HuyChart({ data }: { data: Diem[] }) {
-  const d = data.map((x) => ({ k: x.k, v: x.gmv ? (x.huy / x.gmv) * 100 : 0 }))
-  const W = 900, H = 190, pl = { l: 40, r: 16, t: 16, b: 26 }
-  const iw = W - pl.l - pl.r, ih = H - pl.t - pl.b
-  const x = (i: number) => pl.l + (d.length < 2 ? iw / 2 : (i / (d.length - 1)) * iw)
-  const y = (v: number) => pl.t + ih - (v / 100) * ih
-  const cuoi = d[d.length - 1]
+  const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: d.gmv ? (d.huy / d.gmv) * 100 : 0 }))
   return (
-    <div className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
-      <div className="card-hd"><h2>Tỷ lệ huỷ đơn theo tháng</h2><p className="card-sub">Phần trăm GMV bị huỷ · nét đứt là mốc 50%</p></div>
-      <div style={{ padding: 'var(--sp-4)' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label="Tỷ lệ huỷ đơn theo tháng">
-          {[0, 50, 100].map((v) => (
-            <g key={v}>
-              <line x1={pl.l} y1={y(v)} x2={W - pl.r} y2={y(v)} stroke="var(--line)"
-                    strokeDasharray={v === 50 ? '4 4' : undefined} />
-              <text x={pl.l - 7} y={y(v) + 3.5} textAnchor="end" fontSize="9.5" fill="var(--muted)" className="mono">{v}%</text>
-            </g>
-          ))}
-          <path className="ve-duong" d={d.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}
-                fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
-          {d.map((p, i) => (
-            <g key={p.k}>
-              <circle cx={x(i)} cy={y(p.v)} r={i === d.length - 1 ? 4.5 : 2.6}
-                      fill={i === d.length - 1 ? 'var(--crit)' : 'var(--surface)'}
-                      stroke={i === d.length - 1 ? 'var(--crit)' : 'var(--ink)'} strokeWidth="1.6">
-                <title>{p.k} · {p.v.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}% GMV bị huỷ</title>
-              </circle>
-              {(i % 3 === 0 || i === d.length - 1) && (
-                <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="9" fill="var(--muted)" className="mono">
-                  {nhanThang(p.k)}
-                </text>
-              )}
-            </g>
-          ))}
-          {cuoi && (
-            <text x={x(d.length - 1)} y={y(cuoi.v) - 12} textAnchor="end" fontSize="11" fontWeight="700"
-                  fill="var(--crit)" className="mono">
-              {cuoi.v.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%
-            </text>
-          )}
-        </svg>
+    <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
+      <div className="card-hd">
+        <h2>Tỷ lệ huỷ đơn theo tháng</h2>
+        <p className="card-sub">Phần trăm GMV bị huỷ trước khi thành đơn</p>
       </div>
-    </div>
+      <DuongChart ds={ds} donVi="% GMV bị huỷ" mau="var(--crit)" tran={100} cao={220}
+                  moc={{ v: 50, nhan: 'một nửa GMV' }}
+                  dinhDang={(v) => soVN(v, 1) + '%'} />
+    </section>
   )
 }
