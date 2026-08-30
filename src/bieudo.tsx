@@ -64,7 +64,7 @@ export type Diem2 = { nhan: string; v: number }
  * mới hiện, và hiện ra một dòng chữ hệ thống xấu xí.
  */
 export function DuongChart({
-  ds, dinhDang, donVi, mau = 'var(--accent)', tran, moc, cao = 260,
+  ds, dinhDang, donVi, mau = 'var(--accent)', tran, moc, cao = 260, vung,
 }: {
   ds: Diem2[]
   dinhDang: (v: number) => string
@@ -73,6 +73,8 @@ export function DuongChart({
   tran?: number
   moc?: { v: number; nhan: string }
   cao?: number
+  /** Khoảng chỉ số của kỳ đang chọn, tô nền để biết KPI ở trên tính đoạn nào. */
+  vung?: [number, number]
 }) {
   const id = useId()
   const [tro, setTro] = useState<number | null>(null)
@@ -112,6 +114,17 @@ export function DuongChart({
             <stop offset="92%" stopColor={mau} stopOpacity="0" />
           </linearGradient>
         </defs>
+
+        {vung && !(vung[0] === 0 && vung[1] === ds.length - 1) && (
+          <g>
+            <rect x={x(vung[0])} y={pl.t - 6} width={Math.max(2, x(vung[1]) - x(vung[0]))} height={ih + 6}
+                  fill="var(--accent)" opacity=".055" />
+            <line x1={x(vung[0])} y1={pl.t - 6} x2={x(vung[0])} y2={pl.t + ih}
+                  stroke="var(--accent)" strokeWidth="1" opacity=".28" />
+            <line x1={x(vung[1])} y1={pl.t - 6} x2={x(vung[1])} y2={pl.t + ih}
+                  stroke="var(--accent)" strokeWidth="1" opacity=".28" />
+          </g>
+        )}
 
         {luoi.map((v) => (
           <g key={v}>

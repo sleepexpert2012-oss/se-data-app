@@ -124,13 +124,25 @@ export default function TongQuan() {
   // trước khi tính tăng giảm — đúng bài học rút từ app đời trước.
   const heSo = soTruoc > 0 ? soNay / soTruoc : 1
 
+  // mNay = chỉ kỳ đang chọn, dùng cho các con số KPI và đường trong thẻ dẫn đầu.
+  // mTatCa = toàn bộ lịch sử, dùng cho ba biểu đồ lớn. Biểu đồ đường mà cắt
+  // theo kỳ thì chọn 3 tháng chỉ còn ba điểm — thành hình tam giác, không đọc
+  // ra xu hướng gì. Kỳ đang chọn được tô nền ngay trên biểu đồ.
   const mNay = useMemo(() => theoThang(nay), [nay])
-  // Dải trong thanh kỳ vẽ TOÀN BỘ lịch sử, không chỉ kỳ đang chọn — nếu chỉ vẽ
-  // kỳ chọn thì dải luôn kín màu và chẳng nói lên điều gì.
+  const mTatCa = useMemo(() => theoThang(ban ?? []), [ban])
   const chuoi = useMemo(() => {
-    const m = new Map(theoThang(ban ?? []).map((d) => [d.k, d.dt]))
+    const m = new Map(mTatCa.map((d) => [d.k, d.dt]))
     return thang.map((t) => m.get(t) ?? 0)
-  }, [ban, thang])
+  }, [mTatCa, thang])
+
+  /** Vị trí kỳ đang chọn bên trong chuỗi toàn thời gian, dò theo NHÃN tháng
+   *  chứ không giả định hai mảng cùng chỉ số. */
+  const vung = useMemo((): [number, number] | undefined => {
+    if (!k || !mNay.length) return undefined
+    const a = mTatCa.findIndex((d) => d.k === mNay[0].k)
+    const b = mTatCa.findIndex((d) => d.k === mNay[mNay.length - 1].k)
+    return a >= 0 && b >= 0 ? [a, b] : undefined
+  }, [k, mNay, mTatCa])
 
   const tenSku = useMemo(() => Object.fromEntries(sku.map((s) => [s.sku, s])), [sku])
 
@@ -291,11 +303,11 @@ export default function TongQuan() {
             </div>
           </div>
 
-          <ThangChart data={mNay} chiSo={k.chiSo} />
+          <ThangChart data={mTatCa} chiSo={k.chiSo} vung={vung} />
 
-          <AovChart data={mNay} />
+          <AovChart data={mTatCa} vung={vung} />
 
-          <HuyChart data={mNay} />
+          <HuyChart data={mTatCa} vung={vung} />
 
           <div className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
             <div className="card-hd">
@@ -408,19 +420,24 @@ export default function TongQuan() {
 
 /* ---------- biểu đồ ---------- */
 
+type Vung = [number, number]
+
 const soVN = (v: number, le = 1) => v.toLocaleString('vi-VN', { maximumFractionDigits: le })
 
+/** Ba biểu đồ lớn luôn vẽ toàn thời gian, nên phải nói rõ kẻo tưởng lọc hỏng. */
+const GHI_TOAN_KY = 'Vẽ toàn bộ lịch sử · vùng tô đậm là kỳ đang chọn ở thanh trên'
+
 /** Biểu đồ theo tháng của kỳ đang chọn, đổi theo công tắc chỉ số. */
-function ThangChart({ data, chiSo }: { data: Diem[]; chiSo: ChiSo }) {
+function ThangChart({ data, chiSo, vung }: { data: Diem[]; chiSo: ChiSo; vung?: Vung }) {
   const cs = CHI_SO.find((c) => c.id === chiSo)!
   const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: giaTri(d, chiSo) }))
   return (
     <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
       <div className="card-hd">
         <h2>{cs.nhan} theo tháng</h2>
-        <p className="card-sub">Rê chuột ngang biểu đồ để xem từng tháng · {cs.donVi}</p>
+        <p className="card-sub">{GHI_TOAN_KY} · {cs.donVi}</p>
       </div>
-      <DuongChart ds={ds} donVi={cs.donVi}
+      <DuongChart ds={ds} donVi={cs.donVi} vung={vung}
                   tran={chiSo === 'gm' ? 100 : undefined}
                   dinhDang={(v) => soVN(v, chiSo === 'sl' ? 0 : 1)} />
     </section>
@@ -433,19 +450,17 @@ function ThangChart({ data, chiSo }: { data: Diem[]; chiSo: ChiSo }) {
  * Đọc kèm biểu đồ doanh thu ở trên thì mới biết doanh thu đổi là do BÁN ĐƯỢC
  * NHIỀU ĐƠN HƠN hay do MỖI ĐƠN TO HƠN — hai chuyện phải xử lý khác nhau.
  */
-function AovChart({ data }: { data: Diem[] }) {
+function AovChart({ data, vung }: { data: Diem[]; vung?: Vung }) {
   const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: aov(d.dt, d.don) / 1e6 }))
   const co = data.some((d) => d.don > 0)
   return (
     <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
       <div className="card-hd">
         <h2>AOV — giá trị trung bình một đơn</h2>
-        <p className="card-sub">
-          Doanh thu chia cho số đơn riêng biệt trong tháng · triệu đồng
-        </p>
+        <p className="card-sub">Doanh thu chia số đơn riêng biệt · {GHI_TOAN_KY}</p>
       </div>
       {co
-        ? <DuongChart ds={ds} donVi="triệu đồng/đơn" mau="var(--c2)" cao={220}
+        ? <DuongChart ds={ds} donVi="triệu đồng/đơn" mau="var(--c2)" cao={220} vung={vung}
                       dinhDang={(v) => soVN(v, 2)} />
         : <div className="state">Kỳ này chưa có đơn nào có doanh thu</div>}
     </section>
@@ -453,15 +468,15 @@ function AovChart({ data }: { data: Diem[] }) {
 }
 
 /** Tỷ lệ huỷ đơn — thang cố định 0–100% và có mốc 50% để mắt bám vào. */
-function HuyChart({ data }: { data: Diem[] }) {
+function HuyChart({ data, vung }: { data: Diem[]; vung?: Vung }) {
   const ds = data.map((d) => ({ nhan: nhanThang(d.k), v: d.gmv ? (d.huy / d.gmv) * 100 : 0 }))
   return (
     <section className="tablecard" style={{ marginBottom: 'var(--sp-4)' }}>
       <div className="card-hd">
         <h2>Tỷ lệ huỷ đơn theo tháng</h2>
-        <p className="card-sub">Phần trăm GMV bị huỷ trước khi thành đơn</p>
+        <p className="card-sub">Phần trăm GMV bị huỷ trước khi thành đơn · {GHI_TOAN_KY}</p>
       </div>
-      <DuongChart ds={ds} donVi="% GMV bị huỷ" mau="var(--crit)" tran={100} cao={220}
+      <DuongChart ds={ds} donVi="% GMV bị huỷ" mau="var(--crit)" tran={100} cao={220} vung={vung}
                   moc={{ v: 50, nhan: 'một nửa GMV' }}
                   dinhDang={(v) => soVN(v, 1) + '%'} />
     </section>
