@@ -36,7 +36,7 @@ export default function App() {
     <div className="app">
       <aside className="rail">
         <div className="rail-head">
-          <img src="/logo-trang.png" alt="Sleep Expert" width={132} />
+          <img src={`${import.meta.env.BASE_URL}logo-trang.png`} alt="Sleep Expert" width={132} />
           <div className="name">Data App</div>
         </div>
         <nav>
