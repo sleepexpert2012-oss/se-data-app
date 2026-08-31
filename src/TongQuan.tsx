@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { docBanHang, docSku, docVanDe, type BanHang, type VanDe } from './kho'
+import { docBanHang, docChiPhiAds, docSku, docVanDe, type BanHang, type ChiPhiAds, type VanDe } from './kho'
 import type { Sku } from './types'
 import { useDemLen } from './dem'
 import ThanhKy from './ThanhKy'
@@ -88,12 +88,13 @@ export default function TongQuan() {
   const [ban, setBan] = useState<BanHang[] | null>(null)
   const [sku, setSku] = useState<Sku[]>([])
   const [vd, setVd] = useState<VanDe[]>([])
+  const [ads, setAds] = useState<ChiPhiAds[]>([])
   const [loi, setLoi] = useState<string | null>(null)
   const [k, setK] = useState<TrangThaiKy | null>(null)
 
   useEffect(() => {
-    Promise.all([docBanHang(), docSku(), docVanDe()])
-      .then(([b, s, v]) => { setBan(b); setSku(s); setVd(v) })
+    Promise.all([docBanHang(), docSku(), docVanDe(), docChiPhiAds()])
+      .then(([b, s, v, a]) => { setBan(b); setSku(s); setVd(v); setAds(a) })
       .catch((e) => setLoi(String(e.message ?? e)))
   }, [])
 
@@ -104,19 +105,43 @@ export default function TongQuan() {
 
   useEffect(() => { if (thang.length && !k) setK(macDinh(thang)) }, [thang, k])
 
-  const { nay, truoc, soNay, soTruoc } = useMemo(() => {
+  const { nay, truoc, soNay, soTruoc, thangNay, thangTruoc } = useMemo(() => {
     if (!ban || !thang.length || !k)
-      return { nay: [] as BanHang[], truoc: [] as BanHang[], soNay: 0, soTruoc: 0 }
+      return { nay: [] as BanHang[], truoc: [] as BanHang[], soNay: 0, soTruoc: 0,
+               thangNay: [] as string[], thangTruoc: [] as string[] }
     const r = khoangSS(thang, k)
-    const tNay = new Set(thang.slice(k.m0, k.m1 + 1))
-    const tTruoc = new Set(r ? thang.slice(r[0], r[1] + 1) : [])
+    const dsNay = thang.slice(k.m0, k.m1 + 1)
+    const dsTruoc = r ? thang.slice(r[0], r[1] + 1) : []
+    const tNay = new Set(dsNay), tTruoc = new Set(dsTruoc)
     const th = (x: BanHang) => (x.order_date ?? '').slice(0, 7)
     return {
       nay: ban.filter((x) => tNay.has(th(x))),
       truoc: ban.filter((x) => tTruoc.has(th(x))),
       soNay: tNay.size, soTruoc: tTruoc.size,
+      thangNay: dsNay, thangTruoc: dsTruoc,
     }
   }, [ban, thang, k])
+
+  /**
+   * Chi phí quảng cáo của một khoảng tháng, kèm hai điều người đọc phải biết:
+   * tháng nào KHÔNG có chi phí, và tháng nào là số gõ tay.
+   */
+  const chiPhi = useMemo(() => {
+    const bang = new Map(ads.map((a) => [a.thang, a]))
+    return (ds: string[]) => {
+      let tien = 0
+      const khuyet: string[] = [], tay: string[] = []
+      for (const t of ds) {
+        const a = bang.get(t)
+        if (!a || a.chi_phi <= 0) khuyet.push(t)
+        else { tien += a.chi_phi; if (a.go_tay) tay.push(t) }
+      }
+      return { tien, khuyet, tay }
+    }
+  }, [ads])
+
+  const adsA = useMemo(() => chiPhi(thangNay), [chiPhi, thangNay])
+  const adsB = useMemo(() => chiPhi(thangTruoc), [chiPhi, thangTruoc])
 
   const A = useMemo(() => gop(nay), [nay])
   const B = useMemo(() => gop(truoc), [truoc])
@@ -204,9 +229,28 @@ export default function TongQuan() {
     phu: B.dt ? `kỳ so sánh ${tr(B.dt)} tr` : 'chưa có kỳ so sánh',
   }
   const aovA = aov(A.dt, A.don), aovB = aov(B.dt, B.don)
+  // ROAS toàn kênh = doanh thu chia chi phí quảng cáo. CỐ Ý không dùng doanh số
+  // Shopee quy cho quảng cáo: cả năm 2025 cột đó bằng 0 nên kỳ nào chạm 2025 là
+  // ra số vô nghĩa.
+  const roasA = adsA.tien > 0 ? A.dt / adsA.tien : 0
+  const roasB = adsB.tien > 0 ? B.dt / adsB.tien : 0
   const KPI = [
     { k: 'GMV', v: tr(A.gmv), u: 'triệu đồng · giá trị đơn đặt', d: delta(A.gmv, B.gmv), tot: 1 as const },
     { k: 'AOV', v: A.don ? soLe2(aovA / 1e6) : '—', u: A.don ? `triệu đồng/đơn · ${nguyen(A.don)} đơn` : 'chưa có đơn nào', d: delta(aovA, aovB), tot: 1 as const },
+    {
+      k: 'ROAS', v: roasA ? soLe2(roasA) : '—',
+      u: roasA
+        ? `đồng doanh thu / 1 đồng quảng cáo · chi ${tr(adsA.tien)} tr`
+        : 'kỳ này chưa có chi phí quảng cáo',
+      d: roasA && roasB ? roasA / roasB - 1 : null, tot: 1 as const,
+      // Tỷ số thì KHÔNG quy về bình quân tháng: nó đã là phép chia rồi, quy
+      // thêm lần nữa là sai. Vì vậy dùng thẳng roasA/roasB, không qua delta().
+      canh: adsA.khuyet.length
+        ? `${adsA.khuyet.length}/${soNay} tháng trong kỳ không có chi phí — ROAS đang cao hơn thực tế`
+        : adsA.tay.length
+          ? `${adsA.tay.length}/${soNay} tháng là chi phí gõ tay, chưa phải số Shopee trả về`
+          : null,
+    },
     { k: 'Lãi gộp', v: tr(A.dt - A.cogs), u: 'triệu đồng', d: delta(A.dt - A.cogs, B.dt - B.cogs), tot: 1 as const },
     { k: 'Biên lợi nhuận', v: pc(gmDem), u: B.dt ? `kỳ SS ${pc((B.dt - B.cogs) / B.dt)}` : 'chưa có kỳ SS', d: null, tot: 1 as const },
     { k: 'Sản lượng', v: nguyen(A.sl), u: 'sản phẩm', d: delta(A.sl, B.sl), tot: 1 as const },
@@ -259,6 +303,7 @@ export default function TongQuan() {
                 <span className="kpi-nhan">{x.k}</span>
                 <span className="kpi-v">{x.v}</span>
                 <span className="kpi-u">{x.u}</span>
+                {'canh' in x && x.canh && <span className="kpi-canh">⚠ {x.canh}</span>}
                 <span className="kpi-chan"><Delta d={x.d} tot={x.tot} /></span>
               </article>
             ))}
@@ -400,6 +445,16 @@ export default function TongQuan() {
                     tổng <b>{tr(vd.reduce((s, v) => s + (v.gmv_treo ?? 0), 0))} triệu</b> doanh thu.
                     Giá vốn của chúng đang tính bằng 0 nên <b>biên lợi nhuận đang cao hơn thực tế một chút</b>.
                     Bổ sung vào master là hết.
+                  </span>
+                </div>
+                <div className="doi">
+                  <span className="doi-k">Chi phí quảng cáo</span>
+                  <span className="doi-v">
+                    Cả năm 2025 chi phí là <b>số gõ tay, tổng tháng chia đều cho từng ngày</b> — tổng
+                    tháng dùng được, số theo ngày thì không. Ba tháng <b>T2, T3, T4/2025</b> không có
+                    chi phí nào, nên ROAS của kỳ nào chạm vào đó sẽ <b>cao hơn thực tế</b>.
+                    Doanh số Shopee quy cho quảng cáo cũng bằng 0 suốt 2025, vì vậy ROAS ở đây là
+                    <b> ROAS toàn kênh</b> (doanh thu ÷ chi phí), không phải ROAS quy cho quảng cáo.
                   </span>
                 </div>
                 <div className="doi">

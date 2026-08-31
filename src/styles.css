@@ -130,6 +130,7 @@ h2 { font-size: 15px; font-weight: 600; letter-spacing: -.008em; }
 .kpi-u { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
 .kpi-chan { margin-top: auto; padding-top: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
 .kpi-phu { font-size: 11.5px; color: var(--muted); }
+.kpi-canh { font-size: 11px; line-height: 1.4; color: var(--warn); margin-top: 6px; }
 
 /* ô dẫn đầu: to hơn, có nền chàm rất nhạt và đường tí hon bên phải */
 .kpi-dan {

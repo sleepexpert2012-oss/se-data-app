@@ -137,3 +137,50 @@ export type VanDe = { loai: string; khoa: string; mo_ta: string; gmv_treo: numbe
 export const docBanHang = () =>
   doc<BanHang>('v2_fact_sale', 'channel,order_id,order_date,sku,da_huy,qty_thuan,gmv,giam_gia,gia_tri_hoan,doanh_thu,cogs')
 export const docVanDe = () => doc<VanDe>('v2_dq_van_de')
+
+/* ---------- chi phí quảng cáo ---------- */
+
+export type ChiPhiAds = {
+  /** "2026-08" */
+  thang: string
+  chi_phi: number
+  /** true khi tháng đó là số gõ tay, không phải Shopee trả về */
+  go_tay: boolean
+}
+
+type DongAds = {
+  nam: string | null; thang: string | null
+  chi_phi: string | null; ten_dich_vu_hien_thi: string | null
+}
+
+/**
+ * Chi phí quảng cáo gom theo tháng.
+ *
+ * NGOẠI LỆ CÓ CHỦ Ý: đây là bảng thô của app đời trước, không phải khung nhìn
+ * `v2_*`. Chi phí quảng cáo chưa đi qua tầng nạp v2 nên chưa có khung nhìn cho
+ * nó. Chấp nhận đọc thẳng vì đây thuần tuý là phép CỘNG — không có định nghĩa
+ * nghiệp vụ nào để hai app hiểu lệch nhau, khác hẳn doanh thu và giá vốn.
+ * Khi ads được đưa vào tầng nạp thì đổi một dòng ở đây là xong.
+ *
+ * Hai điều bảng này bắt phải cẩn thận:
+ *  1. Mọi cột đều là CHỮ, kể cả số tiền — phải tự ép kiểu.
+ *  2. Dữ liệu 2025 mang nhãn "Nhap tay - tong thang chia deu ngay": tổng tháng
+ *     gõ tay rồi chia đều cho từng ngày. Tổng THÁNG thì dùng được, còn số theo
+ *     NGÀY là bịa. Vì vậy trả kèm cờ `go_tay` để màn hình nói thật với người đọc.
+ */
+export async function docChiPhiAds(): Promise<ChiPhiAds[]> {
+  const tho = await doc<DongAds>('ads_fact', 'nam,thang,chi_phi,ten_dich_vu_hien_thi')
+  const m = new Map<string, { chi_phi: number; go_tay: boolean }>()
+  for (const r of tho) {
+    if (!r.nam || !r.thang) continue
+    const k = `${r.nam}-${String(r.thang).padStart(2, '0')}`
+    const v = Number(String(r.chi_phi ?? '').replace(/[^\d.-]/g, ''))
+    const o = m.get(k) ?? { chi_phi: 0, go_tay: false }
+    o.chi_phi += Number.isFinite(v) ? v : 0
+    if ((r.ten_dich_vu_hien_thi ?? '').toLowerCase().startsWith('nhap tay')) o.go_tay = true
+    m.set(k, o)
+  }
+  return [...m.entries()]
+    .map(([thang, v]) => ({ thang, ...v }))
+    .sort((a, b) => a.thang.localeCompare(b.thang))
+}
