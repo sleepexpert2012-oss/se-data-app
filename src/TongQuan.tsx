@@ -257,8 +257,9 @@ export default function TongQuan() {
     // Giảm giá và Tỷ lệ huỷ: tăng là XẤU, nên tot = 0 để viên đổi màu cho đúng chiều.
     { k: 'Giảm giá', v: tr(A.giam), u: A.gmv ? `triệu đồng · ${pc(A.giam / A.gmv)} GMV` : 'triệu đồng', d: delta(A.giam, B.giam), tot: 0 as const },
     { k: 'Tỷ lệ huỷ', v: pc(A.gmv ? A.huy / A.gmv : 0), u: B.gmv ? `kỳ SS ${pc(B.huy / B.gmv)}` : 'chưa có kỳ SS', d: null, tot: 0 as const },
-    // Shopee chưa trả số lượng hoàn nên ô này rỗng thật, không phải bằng không.
-    { k: 'Hoàn trả', v: A.hoan ? tr(A.hoan) : '—', u: A.hoan ? 'triệu đồng' : 'Shopee chưa trả dữ liệu hoàn', d: A.hoan ? delta(A.hoan, B.hoan) : null, tot: 0 as const },
+    // Rỗng vì TẦNG NẠP chưa lấy được, KHÔNG phải vì Shopee không trả.
+    // Nguyên nhân chi tiết ghi ở khối "Số liệu này còn khuyết chỗ nào" cuối màn.
+    { k: 'Hoàn trả', v: A.hoan ? tr(A.hoan) : '—', u: A.hoan ? 'triệu đồng' : 'tầng nạp chưa lấy được — xem ghi chú cuối màn', d: A.hoan ? delta(A.hoan, B.hoan) : null, tot: 0 as const },
     { k: 'Mã có bán', v: nguyen(A.ma), u: `trên ${sku.length} mã danh mục`, d: null, tot: 1 as const },
   ]
 
@@ -460,8 +461,16 @@ export default function TongQuan() {
                 <div className="doi">
                   <span className="doi-k">Hoàn trả</span>
                   <span className="doi-v">
-                    Shopee API chưa trả số lượng hoàn thực tế nên dòng hoàn trả bằng 0 —
-                    <b> chưa có dữ liệu, không phải không có hàng hoàn</b>.
+                    Bằng 0 là do <b>tầng nạp, không phải do Shopee</b>. Shopee Returns API có trả
+                    số tiền hoàn (<span className="mono">refund_amount</span>), nhưng hàm đồng bộ
+                    không đọc trường đó, và đếm số lượng hoàn bằng ba tên trường không khớp API
+                    (<span className="mono">refund_quantity</span> ·{' '}
+                    <span className="mono">quantity</span> ·{' '}
+                    <span className="mono">model_quantity_purchased</span>), nên luôn ra 0.
+                    Công thức doanh thu lại chỉ trừ hoàn trả theo số lượng đó.
+                    <b> Hệ quả: đơn đã được duyệt trả vẫn đang tính đủ doanh thu.</b>
+                    {' '}Hiện có 1 đơn như vậy. Chi tiết và cách sửa: xem báo cáo trong{' '}
+                    <span className="mono">knowledge/</span> của repo Report.
                   </span>
                 </div>
               </div>
